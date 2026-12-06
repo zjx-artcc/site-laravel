@@ -142,8 +142,8 @@
                 <form method="POST" action="{{ route('statistics.sync') }}" class="mt-5 space-y-3">
                     @csrf
                     <p class="text-sm font-semibold">Sync VATSIM Core Statistics</p>
-                    <p class="text-sm text-base-content/60">The Core API reads all sessions in this date range and
-                        stores eligible rostered-controller sessions.</p>
+                    <p class="text-sm text-base-content/60">Sync rostered controllers through the member API for
+                        each calendar month touched by this date range.</p>
                     <div class="flex flex-wrap gap-3 items-end">
                         <div class="flex flex-col gap-1">
                             <label for="statistics-from-date" class="text-xs text-base-content/60">From (UTC)</label>

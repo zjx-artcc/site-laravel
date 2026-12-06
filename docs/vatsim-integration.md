@@ -25,7 +25,7 @@ and `config/mail.php`.
 | `vatusa_api_key` | `VATUSA_API_KEY` | Facility API key; sent as the `apikey` parameter on every VATUSA request. |
 | `vatusa_facility` | `VATUSA_FACILITY` | Facility identifier, `ZJX`. Interpolated into facility-scoped endpoints and used in a few email subjects/recipients. |
 | `vatsim_api_url` | `VATSIM_API_URL` | Base URL of the VATSIM API used for the online-controller feed. |
-| `vatsim_statistics_page_size` | `VATSIM_STATISTICS_PAGE_SIZE` | Number of Core API sessions read per `limit`/`offset` page (default: `25`). |
+| `vatsim_stats_sync_rate_limit` | `VATSIM_STATS_SYNC_RATE_LIMIT` | Member-session API page jobs per minute per environment (default: `3`). |
 | `vatsim_auth_url` | `VATSIM_AUTH_URL` | VATSIM Connect OAuth base (covered in the auth doc, not here). |
 | `vatsim_client_id` / `vatsim_client_secret` | `VATSIM_CLIENT_ID` / `VATSIM_CLIENT_SECRET` | VATSIM Connect OAuth credentials (auth doc). |
 | `training_request_webhook_url` | `TRAINING_REQUEST_WEBHOOK_URL` | Discord webhook URL for training-assignment notifications. |
@@ -40,7 +40,9 @@ schedule, see [architecture](architecture.md#scheduled-work)):
 
 - `SyncRoster` — every two hours.
 - `UpdateOnlineControllers` — every minute.
-- `SyncVatsimSessions` — every six hours, with a 14-day overlapping lookback window.
+- `SyncVatsimSessions` — every six hours, with a 14-day overlapping lookback
+  window. It dispatches one `SyncVatsimMemberSessions` job per rostered controller
+  for each calendar month touched by the window.
 
 `SyncTrainingTickets` is **not** scheduled. It only runs when dispatched
 manually through the dev-only `/sync-training` route (see
@@ -172,36 +174,34 @@ Runs every minute. Refreshes the list of ZJX controllers currently online.
 Because the table is truncated and rebuilt each minute, `online_controllers`
 always reflects the last successful poll.
 
-## VATSIM Core controller statistics
+### Controller statistics — `SyncVatsimSessions` / `SyncVatsimMemberSessions`
 
-`SyncVatsimSessions` imports eligible historical controller sessions from
-`GET {vatsim_api_url}/v2/atc/history`. It sends a bounded UTC `start_date` /
-`end_date` window. Each queued job imports one `limit` / `offset` page, then
-queues the next offset when the page is full. This keeps individual queue jobs
-short while continuing until the API has returned the complete result. Every
-session is identified by its `connection_id.id`, stored by upsert in
-`controller_sessions`, and then used to recompute the affected controller-month
-totals after each queued page.
+Controller-hours syncs use VATSIM's public member-session endpoint:
+`GET {vatsim_api_url}/v2/members/{cid}/atc`. The date-range dispatcher queues an
+independent job for every rostered controller, preventing a single controller's
+long history from delaying the rest of the facility.
 
-Failures are allowed to reach Laravel's queue worker, which retries the same
-offset using the job's configured attempts and backoff rather than silently
-ending the pagination chain.
-
-The importer accepts only sessions with a configured statistics-prefix callsign,
-a currently rostered controller, and an eligible position suffix (`DEL`, `GND`,
-`TWR`, `APP`/`DEP`, `CTR`/`FSS`). It logs each page's offset plus its
-accepted/skipped counts. The scheduled overlap makes repeated requests safe and
-recovers sessions missed while a worker was unavailable.
-
-The configured prefix list and rostered-CID set are cached for one hour,
-shared by all pages in a sync. Prefix changes and a successful roster sync
-invalidate their respective cache entries immediately.
-
+The admin date-range form, `php artisan statistics:sync [from] [to]`, and the
+development seeder use the same dispatcher. Date ranges select whole calendar
+months: each member job recalculates the full month touched by the range.
 Before the initial Core backfill, remove legacy StatSim session rows so their
-identifiers cannot collide with VATSIM Core connection IDs. Staff with the
-`statistics:write` permission can queue an explicit UTC date range from the
-admin dashboard; `php artisan statistics:sync [from] [to]` queues the same
-import for operational use.
+identifiers cannot collide with VATSIM Core connection IDs.
+
+Each member job requests pages of 100 sessions, filters the returned sessions by
+the configured `statistics_prefixes`, and writes every qualifying ATC session to
+`controller_sessions`. It recalculates the requested month's hours by facility
+level after its final page. One queued job processes one API
+page. Staging and production share VATSIM's per-IP limit, so each environment
+defaults to three page jobs per minute (`VATSIM_STATS_SYNC_RATE_LIMIT`), leaving
+headroom for both environments' online-controller polls and other calls. Initial
+member jobs and continuation pages are delayed evenly across that per-minute
+budget, avoiding a burst of immediately released queue jobs. The endpoint
+returns a total `count`; before the final request, the job reduces `limit` to
+the remaining records, so it never sends an out-of-range `offset + limit`
+combination. Because member-history pages are newest first, pagination stops as
+soon as a page reaches before the requested month. Debug logs record each
+dispatcher and page boundary, qualifying-session counts, and the recalculated
+monthly hour totals.
 
 ## Data transfer objects — `app/DTOs/`
 
