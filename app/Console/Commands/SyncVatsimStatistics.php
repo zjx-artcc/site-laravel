@@ -2,50 +2,41 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Controllers\StatisticsController;
 use App\Jobs\SyncVatsimSessions;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 
 class SyncVatsimStatistics extends Command
 {
-    protected $signature = 'statistics:sync {year : Year to start from} {month : Month to start from (1-12)} {end_month? : Optional end month to sync a range (1-12)}';
+    protected $signature = 'statistics:sync {from? : UTC start date or datetime} {to? : UTC end date or datetime}';
 
-    protected $description = 'Queue controller-statistics syncs from VATSIM for a specific month or range of months';
+    protected $description = 'Synchronize controller statistics from the VATSIM Core API';
 
-    public function handle(): void
+    public function handle(): int
     {
-        $year = (int) $this->argument('year');
-        $startMonth = (int) $this->argument('month');
-        $endMonth = $this->argument('end_month') !== null ? (int) $this->argument('end_month') : $startMonth;
+        try {
+            $from = $this->argument('from')
+                ? Carbon::parse($this->argument('from'))->utc()
+                : Carbon::now()->subDays(StatisticsController::DEFAULT_LOOKBACK_DAYS)->startOfDay();
+            $to = $this->argument('to')
+                ? Carbon::parse($this->argument('to'))->utc()
+                : Carbon::now()->endOfDay();
+        } catch (\Throwable) {
+            $this->error('Dates must be valid UTC dates or datetimes.');
 
-        if ($startMonth < 1 || $startMonth > 12 || $endMonth < 1 || $endMonth > 12) {
-            $this->error('Month must be between 1 and 12.');
-
-            return;
+            return self::FAILURE;
         }
 
-        if ($endMonth < $startMonth) {
-            $this->error('End month must be greater than or equal to start month.');
+        if ($from->greaterThan($to)) {
+            $this->error('The start date must be before or equal to the end date.');
 
-            return;
+            return self::FAILURE;
         }
 
-        $cursor = Carbon::createFromDate($year, $startMonth, 1);
-        $end = Carbon::createFromDate($year, $endMonth, 1);
-        $total = $endMonth - $startMonth + 1;
+        SyncVatsimSessions::dispatch($from->toIso8601String(), $to->toIso8601String());
+        $this->info("Queued VATSIM Core statistics sync from {$from->toIso8601String()} to {$to->toIso8601String()}.");
 
-        $this->info("Queueing {$total} month(s) from {$cursor->format('M Y')} to {$end->format('M Y')}...");
-        $bar = $this->output->createProgressBar($total);
-        $bar->start();
-
-        while ($cursor->lessThanOrEqualTo($end)) {
-            SyncVatsimSessions::dispatch($cursor->year, $cursor->month);
-            $bar->advance();
-            $cursor->addMonthNoOverflow();
-        }
-
-        $bar->finish();
-        $this->newLine();
-        $this->info('Sync jobs queued.');
+        return self::SUCCESS;
     }
 }

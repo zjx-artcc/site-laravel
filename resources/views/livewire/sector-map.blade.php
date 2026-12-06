@@ -5,7 +5,6 @@
 
 <div class="w-full max-w-2xl mx-auto aspect-square flex flex-col">
     <div class="shrink-0">
-        <p class="text-sm opacity-70 mb-3">Live ZJX center sector assignments.</p>
 
         {{-- Split selector --}}
         <div class="flex flex-row gap-x-6 mb-3">
@@ -80,7 +79,7 @@
         </div>
 
         @error('sector')
-            <div role="alert" class="alert alert-error alert-sm w-max">
+            <div role="alert" class="alert alert-error alert-sm w-max max-w-full">
                 <span>{{ $message }}</span>
             </div>
         @enderror

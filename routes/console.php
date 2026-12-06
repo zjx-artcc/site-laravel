@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\StatisticsController;
 use App\Jobs\ArchiveEvents;
 use App\Jobs\ExpireLoas;
 use App\Jobs\SyncRoster;
@@ -24,7 +25,9 @@ Schedule::job(new ArchiveEvents)->everyFiveMinutes();
 
 Schedule::call(function () {
     $now = Carbon::now();
-    SyncVatsimSessions::dispatch($now->year, $now->month);
-    $prev = $now->copy()->subMonthNoOverflow();
-    SyncVatsimSessions::dispatch($prev->year, $prev->month);
-})->dailyAt('04:00');
+
+    SyncVatsimSessions::dispatch(
+        $now->copy()->subDays(StatisticsController::DEFAULT_LOOKBACK_DAYS)->startOfDay()->toIso8601String(),
+        $now->endOfDay()->toIso8601String(),
+    );
+})->everySixHours();

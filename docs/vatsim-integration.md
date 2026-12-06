@@ -25,6 +25,7 @@ and `config/mail.php`.
 | `vatusa_api_key` | `VATUSA_API_KEY` | Facility API key; sent as the `apikey` parameter on every VATUSA request. |
 | `vatusa_facility` | `VATUSA_FACILITY` | Facility identifier, `ZJX`. Interpolated into facility-scoped endpoints and used in a few email subjects/recipients. |
 | `vatsim_api_url` | `VATSIM_API_URL` | Base URL of the VATSIM API used for the online-controller feed. |
+| `vatsim_stats_sync_rate_limit` | `VATSIM_STATS_SYNC_RATE_LIMIT` | Member-session API page jobs per minute per environment (default: `3`). |
 | `vatsim_auth_url` | `VATSIM_AUTH_URL` | VATSIM Connect OAuth base (covered in the auth doc, not here). |
 | `vatsim_client_id` / `vatsim_client_secret` | `VATSIM_CLIENT_ID` / `VATSIM_CLIENT_SECRET` | VATSIM Connect OAuth credentials (auth doc). |
 | `training_request_webhook_url` | `TRAINING_REQUEST_WEBHOOK_URL` | Discord webhook URL for training-assignment notifications. |
@@ -38,8 +39,9 @@ in their sections below.
 
 - `SyncRoster` — every two hours.
 - `UpdateOnlineControllers` — every minute.
-- `SyncVatsimSessions` — daily at 04:00 for the current and prior month. It
-  dispatches one `SyncVatsimMemberSessions` job per rostered controller.
+- `SyncVatsimSessions` — every six hours, with a 14-day overlapping lookback
+  window. It dispatches one `SyncVatsimMemberSessions` job per rostered controller
+  for each calendar month touched by the window.
 
 `SyncTrainingTickets` is **not** scheduled. It only runs when dispatched
 manually through the dev-only `/sync-training` route (see
@@ -174,9 +176,15 @@ always reflects the last successful poll.
 ### Controller statistics — `SyncVatsimSessions` / `SyncVatsimMemberSessions`
 
 Controller-hours syncs use VATSIM's public member-session endpoint:
-`GET {vatsim_api_url}/v2/members/{cid}/atc`. The monthly dispatcher queues an
+`GET {vatsim_api_url}/v2/members/{cid}/atc`. The date-range dispatcher queues an
 independent job for every rostered controller, preventing a single controller's
 long history from delaying the rest of the facility.
+
+The admin date-range form, `php artisan statistics:sync [from] [to]`, and the
+development seeder use the same dispatcher. Date ranges select whole calendar
+months: each member job recalculates the full month touched by the range.
+Before the initial Core backfill, remove legacy StatSim session rows so their
+identifiers cannot collide with VATSIM Core connection IDs.
 
 Each member job requests pages of 100 sessions, filters the returned sessions by
 the configured `statistics_prefixes`, and writes every qualifying ATC session to
