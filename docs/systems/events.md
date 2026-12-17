@@ -134,19 +134,29 @@ Notes on the schema:
 - The events table has been reshaped by many migrations (for example `name` → `title`,
   `image_url` → `event_image_route`). Use the model's `$fillable` and `$casts` as the
   current column list.
-- Event times are stored and entered in UTC (the app timezone is `UTC`, and the create/edit forms are labelled "Zulu"). They're displayed on a 24-hour clock with a `Z` suffix via the `<x-zulu-time>` component — see [Displaying times](#displaying-times).
+- Event times are stored and entered in UTC (the app timezone is `UTC`, and the create/edit
+  forms are labelled "Zulu"). They're displayed on a 24-hour clock in ZJX local time with Zulu
+  in brackets via the `<x-zulu-time>` component. See [Displaying times](#displaying-times).
 
 ## Displaying times
 
-Use `<x-zulu-time>` (`app/View/Components/ZuluTime.php`) to show any time in 24-hour Zulu instead of hand-formatting it in a view. It converts the value to UTC, renders a `<time datetime="…Z">` element, and appends `Z`. Null times render nothing.
+Use `<x-zulu-time>` (`app/View/Components/ZuluTime.php`) to show any time instead of
+hand-formatting it in a view. It shows the time on a 24-hour clock in local time
+(`America/New_York` by default, so `EST` or `EDT`) followed by the Zulu time in brackets, and
+renders a `<time datetime="…Z">` element. Null times render nothing.
 
 ```blade
-<x-zulu-time :time="$event->start"/>                {{-- Apr 10, 2026 18:30Z --}}
-<x-zulu-time :time="$event->start" format="H:i"/>   {{-- 18:30Z --}}
-<x-zulu-time :time="$event->end" class="ml-2"/>     {{-- extra attributes go on the <time> tag --}}
+<x-zulu-time :time="$event->start"/>                          {{-- Apr 10, 2026 14:30 EDT (1830z) --}}
+<x-zulu-time :time="$event->start" format="H:i"/>             {{-- 14:30 EDT (1830z) --}}
+<x-zulu-time :time="$event->start" timezone="America/Chicago"/> {{-- Apr 10, 2026 13:30 CDT (1830z) --}}
+<x-zulu-time :time="$event->end" class="ml-2"/>               {{-- extra attributes go on the <time> tag --}}
 ```
 
-`time` accepts a Carbon/`DateTimeInterface` or a parseable string; `format` is any PHP date format (default `M j, Y H:i`). The event page (`events/show.blade.php`) and the events calendar (`livewire/events-calendar.blade.php`) use it.
+`time` accepts a Carbon/`DateTimeInterface` or a parseable string (read as UTC). `format` is
+any PHP date format for the local part (default `M j, Y H:i`), and the date shown is the local
+date, which can be the day before the Zulu date for evening events. `timezone` is any PHP
+timezone name. The event page (`events/show.blade.php`) and the events calendar
+(`livewire/events-calendar.blade.php`) use it.
 
 ## Flows
 

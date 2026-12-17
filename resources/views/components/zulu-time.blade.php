@@ -1,3 +1,3 @@
-@if($time)
-    <time datetime="{{ $time->toIso8601ZuluString() }}" {{ $attributes }}>{{ $time->format($format) }}Z</time>
+@if($zulu)
+    <time datetime="{{ $zulu->toIso8601ZuluString() }}" {{ $attributes }}>{{ $local->format($format) }} {{ $local->format('T') }} ({{ $zulu->format('Hi') }}z)</time>
 @endif
