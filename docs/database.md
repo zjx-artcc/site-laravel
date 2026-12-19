@@ -316,13 +316,14 @@ authorization docs for how these are used.
 
 ### activity_log
 
-Created by `2025_11_11_035813_create_activity_log_table.php` (the standard
-`spatie/laravel-activitylog` table), then extended by two follow-ups that add the `event`
-column (`..._035814`) and the `batch_uuid` column (`..._035815`). Columns: `id`,
-`log_name`, `description`, nullable morph `subject` (`subject_type` + `subject_id`),
-nullable morph `causer` (`causer_type` + `causer_id`), `event`, `properties` (json),
-`batch_uuid`, and timestamps. Models opt in via the `LogsActivity` trait (`User`,
-`TrainingAssignment`, `TrainingTicket`, `StatisticsPrefixes`).
+Created by `2025_11_11_035813_create_activity_log_table.php` and extended by follow-ups
+for `event` (`..._035814`), `batch_uuid` (`..._035815`), and the Spatie v5 repair
+(`2026_12_19_134000_repair_activity_log_table_for_activitylog_v5.php`). The repair
+ensures the table is named `activity_log` and adds `attribute_changes` (json). Columns:
+`id`, `log_name`, `description`, nullable morph `subject` (`subject_type` + `subject_id`),
+nullable morph `causer` (`causer_type` + `causer_id`), `event`, `attribute_changes`
+(json), `properties` (json), `batch_uuid`, and timestamps. Models opt in via the
+`LogsActivity` trait (`User`, `TrainingAssignment`, `TrainingTicket`, `StatisticsPrefixes`).
 
 ### Framework tables
 
