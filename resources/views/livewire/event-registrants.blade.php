@@ -1,5 +1,12 @@
 <div>
     @unless (sizeof($registrants) == 0)
+        <p class="text-sm opacity-70 mb-2">
+            @if ($event->allow_multiple_assignments)
+                Controllers on this event can be assigned more than one position.
+            @else
+                Each controller can be assigned one position on this event. Set their other requests to "No position".
+            @endif
+        </p>
         <div class="overflow-x-auto">
             <table class='table table-zebra table-md w-max border-2 border-base-300'>
                 <thead>

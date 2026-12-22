@@ -391,6 +391,10 @@ Route::prefix('admin')->middleware('permission:view dashboard')->group(function 
                 [EventManagementController::class, 'togglePositionsLocked']
             )->name('admin.event.positions-locked');
 
+            Route::patch('{event}/multiple-assignments',
+                [EventManagementController::class, 'toggleMultipleAssignments']
+            )->name('admin.event.multiple-assignments');
+
             Route::resource('event-fields', EventFieldController::class)
                 ->only(['index', 'store', 'destroy'])
                 ->parameters(['event-fields' => 'eventField'])

@@ -256,6 +256,9 @@
 
 </div>
 
+{{-- Pinned so a notification from a Save button at the bottom of a long page is still seen. --}}
+<x-alerts class="toast toast-top toast-end z-50 max-w-md" />
+
 @livewireScripts
 </body>
 </html>

@@ -35,7 +35,14 @@ class EventRegistrants extends Component
     public function mount(Event $event)
     {
         $this->event = $event;
-        $this->registrants = EventPosition::with('user')->where('event_id', $event->id)->get();
+        // A member can request several positions, one row each; keep a
+        // member's rows next to each other so staff see their options together.
+        $this->registrants = EventPosition::with('user')
+            ->where('event_id', $event->id)
+            ->orderBy('user_id')
+            ->orderBy('start')
+            ->orderBy('id')
+            ->get();
         $this->positions = $event->presetPositions ?? [];
 
         $this->publishedPositions = (bool) $this->event->published;
@@ -118,7 +125,25 @@ class EventRegistrants extends Component
         $errors = [];
         $savedCount = 0;
 
+        $blockedUserIds = $this->event->allow_multiple_assignments
+            ? []
+            : $this->usersOverAssignmentLimit();
+
+        foreach ($blockedUserIds as $userId) {
+            $user = $this->registrants->firstWhere('user_id', $userId)?->user;
+            $name = $user ? "{$user->first_name} {$user->last_name}" : "user #{$userId}";
+
+            $errors[] = "{$name} can only be assigned one position on this event. Set their other requests to \"No position\", or turn on \"Allow Multiple Positions Per Controller\" on the Manage tab.";
+        }
+
         foreach ($this->registrants as $registrant) {
+            // Unassigning is always allowed: it's how staff get a blocked
+            // controller back under the limit.
+            if (in_array($registrant->user_id, $blockedUserIds, true)
+                && filled($this->assignments[$registrant->id]['assigned_position'] ?? null)) {
+                continue;
+            }
+
             $result = $this->persistAssignment($registrant->id);
 
             if ($result === true) {
@@ -142,6 +167,68 @@ class EventRegistrants extends Component
     }
 
     /**
+     * Users who would end up assigned to more than one position on this event
+     * if the pending form changes were saved. Rows nobody touched count with
+     * their current DB value, so another admin's save isn't ignored. Only users
+     * with a pending assigning change are returned, so a controller who already
+     * holds two assignments from before the limit was switched on isn't
+     * flagged on every save, only when someone edits one of their rows.
+     *
+     * @return array<int, int>
+     */
+    private function usersOverAssignmentLimit(): array
+    {
+        $saved = EventPosition::where('event_id', $this->event->id)
+            ->pluck('assigned_position', 'id');
+
+        return $this->registrants
+            ->groupBy('user_id')
+            ->filter(function ($rows) use ($saved) {
+                $assignedCount = 0;
+                $hasAssigningChange = false;
+
+                foreach ($rows as $row) {
+                    $changed = $this->rowChanged($row->id);
+                    $position = $changed
+                        ? $this->assignments[$row->id]['assigned_position'] ?? null
+                        : $saved[$row->id] ?? null;
+
+                    if (filled($position)) {
+                        $assignedCount++;
+                        $hasAssigningChange = $hasAssigningChange || $changed;
+                    }
+                }
+
+                return $assignedCount > 1 && $hasAssigningChange;
+            })
+            ->keys()
+            ->map(fn ($userId) => (int) $userId)
+            ->values()
+            ->all();
+    }
+
+    private function rowChanged(int $id): bool
+    {
+        $current = $this->normalizeAssignment($this->assignments[$id] ?? []);
+        $original = $this->normalizeAssignment($this->originalAssignments[$id] ?? []);
+
+        return $current !== $original;
+    }
+
+    /**
+     * The "No position" option posts an empty string; treat it the same as a
+     * never-assigned (null) row so picking it on an untouched row isn't a change.
+     */
+    private function normalizeAssignment(array $data): array
+    {
+        $data['assigned_position'] = filled($data['assigned_position'] ?? null)
+            ? $data['assigned_position']
+            : null;
+
+        return $data;
+    }
+
+    /**
      * @return true|string|null true if persisted with a real change, an error
      *                          message if the row is invalid, or null if there
      *                          was nothing to do for this row.
@@ -156,8 +243,12 @@ class EventRegistrants extends Component
 
         // Nothing changed on the form for this row since it was loaded — skip
         // it rather than re-touching (and re-notifying about) an untouched row.
-        if (($this->originalAssignments[$id] ?? null) === $data) {
+        if (! $this->rowChanged($id)) {
             return null;
+        }
+
+        if (blank($data['assigned_position'] ?? null)) {
+            return $this->unassign($id, $data);
         }
 
         $validator = Validator::make($data, [
@@ -196,6 +287,30 @@ class EventRegistrants extends Component
         // Move the baseline forward so re-clicking Save All without further
         // edits in the same session is a no-op instead of re-notifying.
         $this->originalAssignments[$id] = $data;
+
+        return true;
+    }
+
+    /**
+     * "No position": put the request back to pending. No email is sent; the
+     * roster on the event page simply stops listing them for that position.
+     */
+    private function unassign(int $id, array $data): ?true
+    {
+        $registrant = EventPosition::where('event_id', $this->event->id)->findOrFail($id);
+
+        $this->originalAssignments[$id] = $data;
+
+        if ($registrant->assigned_position === null) {
+            return null;
+        }
+
+        $registrant->assigned_position = null;
+        $registrant->assigned_start = null;
+        $registrant->assigned_end = null;
+        $registrant->position_status = 'pending';
+        $registrant->notified_at = null;
+        $registrant->save();
 
         return true;
     }
