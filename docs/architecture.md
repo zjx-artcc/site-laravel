@@ -13,7 +13,7 @@ The site is a VATSIM ARTCC web app built on a conventional server-rendered Larav
 | --- | --- | --- |
 | Framework | Laravel 12 (`laravel/framework: ^12.0`) | PHP `^8.2`. Uses the streamlined `bootstrap/app.php` application-configuration style. |
 | Interactivity | Livewire (class-based) | Components live in `app/Livewire/` and extend `Livewire\Component`. `livewire/volt` is installed and `VoltServiceProvider` mounts the Volt view paths, but no single-file Volt components are used — every component is a class with a matching Blade view under `resources/views/livewire/`. |
-| Styling | Tailwind CSS v4 + daisyUI 5 | Configured entirely in CSS (`resources/css/app.css`), not a JS config file. Defines custom daisyUI `light` (default) and `dark` (prefers-dark) themes; daisyUI's built-in themes are disabled (`themes: false`) so they can't leak their own colours into pages. |
+| Styling | Tailwind CSS v4 + daisyUI 5 | Configured entirely in CSS (`resources/css/app.css`), not a JS config file. Defines custom daisyUI `light` (default) and `dark` (prefers-dark) themes; daisyUI's built-in themes are disabled (`themes: false`) so they can't leak their own colours into pages. Both themes share the same deep-blue `primary`, which is too dark to read on the dark background, so in dark mode `text-primary`, `link-primary` and `border-primary` render white (an override at the bottom of `app.css`); filled primary surfaces such as `btn-primary` and `bg-primary` keep the blue. |
 | Build tool | Vite | Config in `vite.config.js` via `laravel-vite-plugin` and `@tailwindcss/vite`. Entry points are `resources/css/app.css` and `resources/js/app.js`. |
 | Auth | Laravel Socialite (VATSIM Connect) | Custom Socialite provider; see [authentication](authentication-authorization.md). |
 | Authorization | `spatie/laravel-permission` | Roles and permissions, enforced with middleware aliases. |
@@ -114,9 +114,11 @@ Routing structure at a glance:
 - **Admin area** (`/admin`, gated by `permission:view dashboard`): the dashboard plus
   nested groups each with their own permission or role gate — user management, visiting
   controllers (`permission:manage visiting controllers`), facilities data
-  (`permission:manage statistics prefixes`, `permission:manage certification facilities`),
-  audit logs (`permission:view audit logs`), training (`role:training`), and events
-  (`permission:manage events`).
+  (`permission:manage statistics prefixes`, `permission:certification-facilities:write`),
+  audit logs (`permission:view audit logs`), training (`role:training`), events
+  (`permission:manage events`), and the content and review areas (news, FAQs, feedback,
+  LOAs, staffing requests, publications, contributors, roster purge). The full map is in
+  [authentication & authorization](authentication-authorization.md#route-middleware-map).
 - **Dev-only routes**: `/sync`, `/sync-training`, and `/test-email` are registered only
   in the `local` and `development` environments for manually dispatching jobs and previewing
   mail.
@@ -130,12 +132,16 @@ The scheduler is defined in `routes/console.php` (the console entry registered b
 | --- | --- | --- |
 | `Schedule::job(new SyncRoster())` | `app/Jobs/SyncRoster.php` | Every two hours |
 | `Schedule::job(new UpdateOnlineControllers())` | `app/Jobs/UpdateOnlineControllers.php` | Every minute |
+| `Schedule::job(new ExpireLoas())` | `app/Jobs/ExpireLoas.php` | Daily |
+| `Schedule::job(new ArchiveEvents())` | `app/Jobs/ArchiveEvents.php` | Every five minutes |
 | `Schedule::call(...SyncVatsimSessions::dispatch(...))` | `app/Jobs/SyncVatsimSessions.php` | Every six hours |
 
 `SyncRoster` pulls the controller roster from VATUSA; `UpdateOnlineControllers` refreshes
 who is currently online; and `SyncVatsimSessions` imports historical controller activity.
-All are covered in [VATSIM integration](vatsim-integration.md) and [roster and
-membership](systems/roster-and-membership.md). In local/development you can trigger the
+These are covered in [VATSIM integration](vatsim-integration.md) and [roster and
+membership](systems/roster-and-membership.md). `ExpireLoas` marks approved LOAs past their
+end date as inactive and emails the controller (BCC the ATM/DATM); `ArchiveEvents` archives
+and hides events that ended more than 24 hours ago. In local/development you can trigger the
 roster sync manually via the dev-only `/sync` route.
 
 Because scheduled work is dispatched as queued jobs, a queue worker and the scheduler both

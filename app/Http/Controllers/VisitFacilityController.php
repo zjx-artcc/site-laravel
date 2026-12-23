@@ -18,6 +18,18 @@ use Illuminate\Support\Facades\Mail;
 
 class VisitFacilityController extends Controller
 {
+    /**
+     * The facility's VATUSA ATM and DATM role addresses (e.g. zjx-atm@vatusa.net).
+     *
+     * @return list<string>
+     */
+    private function atmDatmEmails(): array
+    {
+        $facility = strtolower((string) config('app.vatusa_facility'));
+
+        return [$facility.'-atm@vatusa.net', $facility.'-datm@vatusa.net'];
+    }
+
     public function index()
     {
         if (Auth::user()) {
@@ -77,7 +89,7 @@ class VisitFacilityController extends Controller
             'status' => VisitRequestStatus::PENDING,
         ]);
 
-        Mail::to($visitRequest->user->email)->bcc(['atm@zjxartcc.org', 'datm@zjxartcc.org'])->queue(new VisitorRequestReceived($visitRequest));
+        Mail::to($visitRequest->user->email)->bcc($this->atmDatmEmails())->queue(new VisitorRequestReceived($visitRequest));
         Log::info('New visit request submitted for user '.$visitRequest->user_id.' by '.Auth::user()->id);
 
         return redirect()->route('visit.index')->with('success', 'Visit request submitted successfully.');
@@ -102,7 +114,7 @@ class VisitFacilityController extends Controller
         $visitRequest->save();
 
         Log::info('Visit request for user '.$visitRequest->user_id.' denied. Reason: '.$validated['reason'].' Admin Notes: '.($validated['adminNotes'] ?? 'N/A').' by '.Auth::user()->id);
-        Mail::to($visitRequest->user->email)->bcc(['atm@zjxartcc.org', 'datm@zjxartcc.org'])->queue(new VisitorRequestRejected($visitRequest));
+        Mail::to($visitRequest->user->email)->bcc($this->atmDatmEmails())->queue(new VisitorRequestRejected($visitRequest));
 
         return redirect()->back()->with('success', 'Visit request denied.');
     }
@@ -134,7 +146,7 @@ class VisitFacilityController extends Controller
         $visitRequest->user->rostered = true;
         $visitRequest->user->save();
 
-        Mail::to($visitRequest->user->email)->bcc(['atm@zjxartcc.org', 'datm@zjxartcc.org'])->queue(new VisitorRequestAccepted($visitRequest));
+        Mail::to($visitRequest->user->email)->bcc($this->atmDatmEmails())->queue(new VisitorRequestAccepted($visitRequest));
         AddUserToVisitingRoster::dispatch($visitRequest->user->id);
         Log::info('Visit request for user '.$visitRequest->user_id.' approved. Operating Initials: '.$validated['operatingInitials'].' Admin Notes: '.($validated['adminNotes'] ?? 'N/A').' by '.Auth::user()->id);
 
