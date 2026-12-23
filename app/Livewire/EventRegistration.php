@@ -121,16 +121,22 @@ class EventRegistration extends Component
     {
         EventPosition::where('user_id', Auth::id())
             ->where('event_id', $this->event->id)
+            ->whereNotNull('requested_position')
             ->findOrFail($registrationId)
             ->delete();
 
         $this->loadRegistrations();
     }
 
+    /**
+     * Only the member's own requests: a null requested_position is an
+     * assignment staff added by hand, which isn't theirs to withdraw.
+     */
     private function loadRegistrations(): void
     {
         $this->registrations = EventPosition::where('user_id', Auth::id())
             ->where('event_id', $this->event->id)
+            ->whereNotNull('requested_position')
             ->orderBy('start')
             ->get();
     }

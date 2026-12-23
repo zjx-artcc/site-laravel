@@ -194,6 +194,11 @@ class UserController extends Controller
 
         $registeredEvents = $user->events()
             ->withPivot('requested_position', 'start', 'end', 'position_status', 'assigned_position', 'assigned_start', 'assigned_end')
+            // An assignment staff added by hand stays private until the roster
+            // is published; the member's own requests always show.
+            ->where(fn ($query) => $query
+                ->whereNotNull('event_positions.requested_position')
+                ->orWhere('events.published', true))
             ->paginate(25, ['*'], 'eventsPage');
 
         return view('users.registered-events', [

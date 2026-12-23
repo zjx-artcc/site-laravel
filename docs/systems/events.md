@@ -45,7 +45,8 @@ or a group flight) that members can staff. The events system covers:
   (`requested_position`, `start`/`end`, `notes`) and what staff assigned
   (`assigned_position`, `assigned_start`/`assigned_end`, `position_status`), plus
   `notified_at` to track whether the member has been emailed about their current
-  assignment.
+  assignment. A null `requested_position` marks a row staff added by hand, for a
+  controller who didn't request that position (`isStaffAdded()`).
 - **Flags:**
   - `hidden`: the event isn't shown on the public calendar, and its page returns 404 to
     anyone without `manage events`.
@@ -126,7 +127,8 @@ erDiagram
 Notes on the schema:
 
 - `event_positions` has a unique index on `(user_id, event_id, requested_position)` (a
-  member can request several positions on an event, but each only once) and
+  member can request several positions on an event, but each only once;
+  staff-added rows have a null `requested_position`, which the index ignores) and
   cascade-deletes with its user or event. `position_status` defaults to `pending` and
   becomes `assigned` when
   staff save an assignment.
@@ -176,6 +178,12 @@ Livewire) and the per-event manage page (`GET /admin/events/{event}/manage`), st
   `PATCH /admin/events/{event}/multiple-assignments` (manage page only). Turning it off
   is refused while a controller holds more than one assignment (see below).
 
+The events table is sorted by start date, latest first. Clicking the Name, Type, Start,
+End, or Visibility heading sorts by that column, and clicking it again reverses the
+order. A search box filters by name, type, and featured field; every word typed has to
+match one of them. The search and order are kept in the URL (`?q=`, `?sort=`, `?dir=`), so
+they survive toggling an event's visibility.
+
 The manage page also shows the number of registered controllers (distinct members, not
 requests) and the most-requested position.
 
@@ -207,7 +215,10 @@ access. Users with only `manage events` get a read-only view.
 
 - Add a position (uppercased and de-duplicated), remove a position, or replace the list
   from a preset. Every change saves straight to `presetPositions`.
-- A position can't be removed while any registrant is assigned to it.
+- A position with anyone assigned to it shows a lock and can't be removed. Clicking the
+  lock (`unlockPosition()`) asks for confirmation, then unassigns everyone on that
+  position, which leaves it open to reassign or remove. No email is sent. This is separate
+  from the event-wide `positions_locked` flag, which controls member requests.
 
 ### 5. Staff assign and publish
 
@@ -220,7 +231,9 @@ The same positions page embeds the `event-registrants` component:
    changed since the page loaded. Each saved row gets `position_status = assigned`.
    Choosing **No position** unassigns a row: it clears `assigned_position`,
    `assigned_start`/`assigned_end` and `notified_at`, sets `position_status = pending`, and
-   sends no email.
+   sends no email. On a staff-added row it deletes the row, since there's no request to
+   return to. The clearing itself is `EventPosition::unassign()`, which unlocking a
+   position also uses.
    - **One position per controller:** unless the event's `allow_multiple_assignments` is
      on, a save that would leave a controller assigned to more than one of their
      requests is refused for that controller. Their assigning changes are skipped
@@ -232,14 +245,26 @@ The same positions page embeds the `event-registrants` component:
      one position. The error names each controller and their positions; staff set the
      extras to **No position** on the Positions tab, then turn the flag off. Nothing is
      unassigned automatically.
-3. **Publish** (`publishPositions()`, requires `publish events`) sets `published = true`.
+3. **Assign a Controller** (`assignController()`, requires `assign event positions`) puts
+   any rostered controller on a position, whether or not they requested it. Staff search by
+   name or CID, then pick a position and times (the event's own times by default). It saves
+   straight away and follows the same one-position-per-controller rule. If the controller
+   has an unassigned request for that position, the request is used; otherwise a row with a
+   null `requested_position` is created. Members can't withdraw a staff-added row, and it
+   only appears on their profile once the event is published.
+4. **Publish** (`publishPositions()`, requires `publish events`) sets `published = true`.
    It then emails `EventPositionAssigned` to every assigned registrant with no
    `notified_at`, and stamps `notified_at`. Publishing again doesn't re-email people who
    have already been told.
-4. While the event is published, saving a changed assignment emails that registrant an
-   "assignment updated" version straight away. While it's unpublished, a change clears
+5. While the event is published, saving a changed assignment emails that registrant an
+   "assignment updated" version straight away, and a manual assignment sends the normal
+   assignment email. While it's unpublished, a change clears
    `notified_at`, so the next publish emails them.
-5. **Unpublish** (`unpublishPositions()`) hides the roster from the event page again.
+6. **Unpublish** (`unpublishPositions()`) hides the roster from the event page again.
+
+The position list and the assignments table are separate Livewire components. Each sends
+the other `event-roster-changed` after a change, so locks and rows stay in step. The table
+keeps unsaved edits when it refreshes, except on a row whose position changed.
 
 When published, the event page shows the roster: every position in `presetPositions`,
 plus any assigned position no longer in that list, with the assigned controllers and
@@ -275,7 +300,7 @@ Events are archived, not deleted, once they're over.
 | `GET /users/{user}/registered-events` | The user themselves, or `assign event positions`. |
 | Everything under `/admin/events` | `admin` prefix (`view dashboard`) + `manage events` |
 | `GET /admin/events/{event}/positions` | Also needs `manage events` (read-only) or `assign event positions` (full). |
-| Edit the position list, save assignments | `assign event positions`, re-checked inside the Livewire actions. |
+| Edit the position list, unlock a position, save or add assignments | `assign event positions`, re-checked inside the Livewire actions. |
 | Publish / unpublish positions | `publish events`, re-checked inside the Livewire action. |
 
 `PermissionSeeder` gives the `events` role `manage events`, `assign event positions`, and
@@ -286,7 +311,7 @@ Events are archived, not deleted, once they're over.
 | Class | Trigger | Recipient |
 | --- | --- | --- |
 | `ArchiveEvents` (job) | Every five minutes | None |
-| `EventPositionAssigned` (mail) | Publish, or an assignment changed while published | The assigned registrant |
+| `EventPositionAssigned` (mail) | Publish, or an assignment added or changed while published | The assigned registrant |
 
 ## Key files
 

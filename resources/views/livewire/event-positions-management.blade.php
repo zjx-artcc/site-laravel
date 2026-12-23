@@ -28,14 +28,23 @@
 
         <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
             @forelse ($positions as $position)
-                @php($isAssigned = in_array(strtoupper($position), $this->assignedPositions, true))
-                <div class="flex items-center justify-between gap-2 rounded-box border border-base-300 bg-base-200 py-2 px-3 text-sm font-mono">
+                @php($assignee = $this->assignees[strtoupper($position)] ?? null)
+                <div wire:key="position-{{ $position }}" class="flex items-center justify-between gap-2 rounded-box border border-base-300 bg-base-200 py-2 px-3 text-sm font-mono">
                     <span>{{ $position }}</span>
                     @unless ($readOnly)
-                        @if ($isAssigned)
-                            <x-locked-badge tip="A controller is already assigned to this position." />
+                        @if ($assignee !== null)
+                            <button
+                                wire:key="unlock-{{ $position }}"
+                                type="button"
+                                wire:click="unlockPosition({{ Js::from($position) }})"
+                                wire:confirm="Unlock {{ $position }}? This unassigns {{ $assignee }}. They won't be emailed."
+                                class="tooltip cursor-pointer"
+                                data-tip="Assigned to {{ $assignee }}. Click to unlock."
+                                aria-label="Unlock {{ $position }}, assigned to {{ $assignee }}"
+                            ><i class="fa-solid fa-lock text-warning" aria-hidden="true"></i> <span class="font-sans text-xs link">Unlock</span></button>
                         @else
                             <button
+                                wire:key="remove-{{ $position }}"
                                 type="button"
                                 wire:click="removePosition('{{ $position }}')"
                                 class="text-error"

@@ -39,9 +39,7 @@ class EventManagementController extends Controller
 
     public function index()
     {
-        $events = Event::all();
-
-        return view('events.admin', ['events' => $events]);
+        return view('events.admin');
     }
 
     public function toggleVisibility(Event $event)
@@ -125,6 +123,7 @@ class EventManagementController extends Controller
     {
         $registrants = EventPosition::where('event_id', $event->id)->get();
         $mostRequestedPosition = $registrants
+            ->whereNotNull('requested_position')
             ->groupBy('requested_position')
             ->map(fn ($group) => $group->count())
             ->sortDesc()
