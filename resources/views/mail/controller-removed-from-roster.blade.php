@@ -9,5 +9,5 @@
 
     <p><strong>Reason:</strong> {{ $reason }}</p>
 
-    <p>If you have questions or wish to appeal this, please contact <a href="mailto:zjx-atm@vatusa.net" class="link" style="color: #0080C2;">zjx-atm@vatusa.net</a>.</p>
+    <p>If you have questions or wish to appeal this, please contact <a href="mailto:{{ strtolower(config('app.vatusa_facility')) }}-atm@vatusa.net" class="link" style="color: #0080C2;">{{ strtolower(config('app.vatusa_facility')) }}-atm@vatusa.net</a>.</p>
 @endsection
