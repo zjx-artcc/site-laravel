@@ -29,7 +29,7 @@
                     </a>
                 </td>
 
-                <td class='py-3'>{{ $registration->pivot->requested_position }}</td>
+                <td class='py-3'>{{ $registration->pivot->requested_position ?? 'Assigned by staff' }}</td>
 
                 <td class='py-3'>{{ $registration->getFormattedRangeAttribute() }}</td>
 

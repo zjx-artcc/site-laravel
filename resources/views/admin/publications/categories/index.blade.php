@@ -24,12 +24,6 @@
         </div>
 
 
-        @if(session('error'))
-            <div class="alert alert-error mb-4">
-                <span>{{ session('error') }}</span>
-            </div>
-        @endif
-
         @if($categories->isEmpty())
             <x-card-component>
                 <p class="text-base-content/60">No categories yet. Create one to get started.</p>

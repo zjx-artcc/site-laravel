@@ -299,7 +299,7 @@ test('removing an assigned position is blocked regardless of case', function () 
     expect($event->fresh()->presetPositions)->toBe(['JAX_CTR']);
 });
 
-test('getAssignedPositions reflects who currently has a final position assigned', function () {
+test('the assignees list reflects who currently has a final position assigned', function () {
     $staff = User::factory()->create();
     $staff->assignRole('staff', 'events');
     $this->actingAs($staff);
@@ -325,5 +325,5 @@ test('getAssignedPositions reflects who currently has a final position assigned'
     ]);
 
     Livewire::test(EventPositionsManagement::class, ['event' => $event])
-        ->assertSet('assignedPositions', ['JAX_CTR']);
+        ->assertSet('assignees', fn ($assignees) => array_keys($assignees) === ['JAX_CTR']);
 });

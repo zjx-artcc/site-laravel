@@ -88,6 +88,11 @@ Blade views live under `resources/views/`, with page layouts in `resources/views
 - `admin.blade.php` — the admin panel layout.
 - `profile.blade.php` — the user-profile layout.
 
+`main` and `admin` both include `<x-alerts />` (`resources/views/components/alerts.blade.php`),
+which shows flash messages, validation errors, and anything a Livewire component sends with
+`$this->dispatch('notify', type: ..., message: ...)`. A layout without it drops those
+notifications silently. In the admin layout the alerts are pinned to the top-right corner.
+
 ## Routing
 
 **All routing is defined in `routes/web.php`.** There is no `routes/api.php`. Routes are

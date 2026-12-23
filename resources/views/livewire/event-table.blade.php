@@ -1,5 +1,13 @@
 <div>
-    @unless (sizeof($events) == 0)
+    <input
+        type="search"
+        wire:model.live.debounce.300ms="search"
+        placeholder="Search by name, type or airport"
+        aria-label="Search events"
+        class="input input-bordered w-full max-w-sm mb-5"
+    >
+
+    @if (sizeof($events) > 0)
         <div class='overflow-x-auto'>
         <table class='table table-zebra table-md w-max border-2 border-base-300'>
             <thead>
@@ -9,17 +17,26 @@
                     </th>
                 </tr>
                 <tr colspan='4'>
-                    <th>Name</th>
-                    <th>Type</th>
-                    <th>Start (GMT)</th>
-                    <th>End (GMT)</th>
-                    <th>Visibility</th>
+                    @foreach ($columns as $field => $label)
+                        <th wire:key="sort-{{ $field }}"
+                            aria-sort="{{ $sortField === $field ? ($sortDirection === 'asc' ? 'ascending' : 'descending') : 'none' }}">
+                            <button type="button" wire:click="sortBy('{{ $field }}')" class="flex items-center gap-1 cursor-pointer">
+                                {{ $label }}
+                                <i @class([
+                                    'fa-solid',
+                                    'fa-sort opacity-40' => $sortField !== $field,
+                                    'fa-sort-up' => $sortField === $field && $sortDirection === 'asc',
+                                    'fa-sort-down' => $sortField === $field && $sortDirection === 'desc',
+                                ]) aria-hidden="true"></i>
+                            </button>
+                        </th>
+                    @endforeach
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach ($events as $event)
-                    <tr>
+                    <tr wire:key="event-{{ $event->id }}">
                         <td class='border-r-1 border-base-300'>
                             <a href='{{ route('events.show', ['event' => $event->id]) }}'
                                 class='text-base-content no-underline'>{{ $event->title }}</a>
@@ -57,7 +74,9 @@
             </tbody>
         </table>
         </div>
+    @elseif (trim($search) !== '')
+        <p>No events match "{{ $search }}".</p>
     @else
         <h1>There are no created events.</h1>
-    @endunless
+    @endif
 </div>

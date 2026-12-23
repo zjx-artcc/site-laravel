@@ -17,7 +17,7 @@
                             Registered Controllers
                         </h3>
                         <p class="text-4xl">
-                            {{ $registrants->count() }}
+                            {{ $registrants->unique('user_id')->count() }}
                         </p>
                     </div>
 
@@ -65,6 +65,29 @@
                                     class="toggle toggle-success toggle-xl"
                                     onchange="this.form.submit()"
                                     {{ $event->positions_locked ? 'checked' : '' }}
+                                />
+                            </label>
+                        </form>
+                    </div>
+
+                    <div class="py-3">
+                        <h3 class="font-bold text-base-content">
+                            Allow Multiple Positions Per Controller
+                        </h3>
+                        <p class="text-sm opacity-70 mb-2">
+                            Members can always request several positions. When this is off, staff can assign each controller to only one of them.
+                        </p>
+                        <form method="POST" action="{{ route('admin.event.multiple-assignments', $event) }}">
+                            @csrf
+                            @method('PATCH')
+
+                            <label class="flex items-center gap-3 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    name="allow_multiple_assignments"
+                                    class="toggle toggle-success toggle-xl"
+                                    onchange="this.form.submit()"
+                                    {{ $event->allow_multiple_assignments ? 'checked' : '' }}
                                 />
                             </label>
                         </form>

@@ -21,6 +21,12 @@ class EventPositionsManagement extends Component
 
     public bool $readOnly = false;
 
+    /**
+     * EventRegistrants sends this after changing assignments, so the lock on
+     * each position stays in step with the table below it.
+     */
+    protected $listeners = ['event-roster-changed' => '$refresh'];
+
     public function mount(Event $event, bool $readOnly = false)
     {
         $this->event = $event;
@@ -30,13 +36,50 @@ class EventPositionsManagement extends Component
     }
 
     /**
-     * Positions with at least one registrant assigned — removing these is blocked.
+     * Who is assigned to each position, keyed by uppercased position. Removing
+     * any of these positions is blocked until it's unlocked.
      *
-     * @return array<int, string>
+     * @return array<string, string>
      */
-    public function getAssignedPositionsProperty(): array
+    public function getAssigneesProperty(): array
     {
-        return EventPosition::assignedPositionsOutsideOf($this->event->id, [])->all();
+        return EventPosition::with('user')
+            ->where('event_id', $this->event->id)
+            ->whereNotNull('assigned_position')
+            ->orderBy('id')
+            ->get()
+            ->groupBy(fn ($row) => strtoupper($row->assigned_position))
+            ->map(fn ($rows) => $rows
+                ->map(fn ($row) => $row->user ? "{$row->user->first_name} {$row->user->last_name}" : "user #{$row->user_id}")
+                ->implode(', '))
+            ->all();
+    }
+
+    /**
+     * Unassign everyone from a position so it can be reassigned or removed.
+     */
+    public function unlockPosition(string $position)
+    {
+        abort_unless(auth()->user()?->can('assign event positions'), 403);
+
+        $names = $this->assignees[strtoupper($position)] ?? null;
+
+        if ($names === null) {
+            $this->dispatch('notify', type: 'info', message: "{$position} is already unlocked.");
+
+            return;
+        }
+
+        EventPosition::where('event_id', $this->event->id)
+            ->whereNotNull('assigned_position')
+            ->get()
+            ->filter(fn ($row) => strtoupper($row->assigned_position) === strtoupper($position))
+            ->each(fn ($row) => $row->unassign());
+
+        unset($this->assignees);
+
+        $this->dispatch('event-roster-changed')->to(EventRegistrants::class);
+        $this->dispatch('notify', type: 'success', message: "{$position} unlocked. Unassigned: {$names}.");
     }
 
     public function addPosition()
@@ -61,8 +104,8 @@ class EventPositionsManagement extends Component
     {
         abort_unless(auth()->user()?->can('assign event positions'), 403);
 
-        if (in_array(strtoupper($position), $this->assignedPositions, true)) {
-            $this->dispatch('notify', type: 'error', message: "Can't remove {$position} — a controller is already assigned to it.");
+        if (isset($this->assignees[strtoupper($position)])) {
+            $this->dispatch('notify', type: 'error', message: "Can't remove {$position} — a controller is already assigned to it. Unlock it first.");
 
             return;
         }
@@ -127,6 +170,7 @@ class EventPositionsManagement extends Component
 
         $this->positions = $positions;
 
+        $this->dispatch('event-roster-changed')->to(EventRegistrants::class);
         $this->dispatch('notify', type: 'success', message: 'Positions updated.');
     }
 
