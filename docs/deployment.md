@@ -22,7 +22,7 @@ Docker image published to GitHub Container Registry (GHCR).
 ## Docker image
 
 The production image is defined in `Dockerfile`. It is a two-stage build on top of
-`php:8.4-fpm-alpine`.
+`php:8.4.29-fpm-alpine`.
 
 ### Stage 1 — `build`
 
@@ -41,7 +41,7 @@ The production image is defined in `Dockerfile`. It is a two-stage build on top 
 
 ### Stage 2 — production
 
-- Starts fresh from `php:8.4-fpm-alpine` and installs only the runtime bits it needs
+- Starts fresh from `php:8.4.29-fpm-alpine` and installs only the runtime bits it needs
   (`libpq-dev`, `pdo`, `pdo_pgsql`, and the `redis` extension via PECL). Node and the
   build toolchain (and the temporary PECL build deps) are left behind.
 - Copies the fully built `/var/www/html` (vendor + compiled assets) from the build
@@ -199,9 +199,13 @@ the web container never migrates).
 
 ### Scheduler
 
-- `routes/console.php` registers two scheduled jobs:
+- `routes/console.php` registers five scheduled jobs:
   - `SyncRoster` — every two hours (`everyTwoHours()`).
   - `UpdateOnlineControllers` — every minute (`everyMinute()`).
+  - `ExpireLoas` — daily (`daily()`).
+  - `ArchiveEvents` — every five minutes (`everyFiveMinutes()`).
+  - `SyncVatsimSessions` — every six hours (`everySixHours()`), dispatched from a
+    `Schedule::call` closure.
 - These only fire if Laravel's scheduler runs. `entrypoint.sh` does not start it, so a
   cron entry or a dedicated container must invoke `php artisan schedule:run` every
   minute (or run `php artisan schedule:work` as a long-lived process).
@@ -303,6 +307,9 @@ files (`config/app.php`, `config/logging.php`, `config/mail.php`) but are not pr
 
 - `TRAINING_REQUEST_WEBHOOK_URL` — webhook the app posts training requests to (read by
   `config/app.php`).
+- `FEEDBACK_WEBHOOK` — (read by `config/app.php` as `app.feedback_webhook_url`, not in
+  `.env.example`) webhook the app posts released controller feedback to. See
+  [feedback](systems/feedback.md).
 - `LOG_DISCORD_WEBHOOK_URL` and `LOG_DISCORD_IGNORE_EXCEPTIONS` — (read by
   `config/logging.php` for the Discord log channel, not in `.env.example`) webhook and
   exception-ignore toggle for the Discord logging channel.
