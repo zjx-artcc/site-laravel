@@ -22,7 +22,7 @@ Docker image published to GitHub Container Registry (GHCR).
 ## Docker image
 
 The production image is defined in `Dockerfile`. It is a two-stage build on top of
-`php:8.4-fpm-alpine`.
+`php:8.4.29-fpm-alpine`.
 
 ### Stage 1 — `build`
 
@@ -41,7 +41,7 @@ The production image is defined in `Dockerfile`. It is a two-stage build on top 
 
 ### Stage 2 — production
 
-- Starts fresh from `php:8.4-fpm-alpine` and installs only the runtime bits it needs
+- Starts fresh from `php:8.4.29-fpm-alpine` and installs only the runtime bits it needs
   (`libpq-dev`, `pdo`, `pdo_pgsql`, and the `redis` extension via PECL). Node and the
   build toolchain (and the temporary PECL build deps) are left behind.
 - Copies the fully built `/var/www/html` (vendor + compiled assets) from the build
