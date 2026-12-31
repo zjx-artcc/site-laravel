@@ -45,6 +45,37 @@ class EventPosition extends Model
     }
 
     /**
+     * Whether staff put this controller on the event by hand, rather than the
+     * controller requesting a position themselves.
+     */
+    public function isStaffAdded(): bool
+    {
+        return $this->requested_position === null;
+    }
+
+    /**
+     * Take the controller off their assigned position. A request goes back to
+     * pending; a row staff added by hand has no request behind it, so it's
+     * deleted. No email is sent.
+     */
+    public function unassign(): void
+    {
+        if ($this->isStaffAdded()) {
+            $this->delete();
+
+            return;
+        }
+
+        $this->update([
+            'assigned_position' => null,
+            'assigned_start' => null,
+            'assigned_end' => null,
+            'position_status' => 'pending',
+            'notified_at' => null,
+        ]);
+    }
+
+    /**
      * Assigned positions for this event that aren't in $keepPositions (case-insensitive).
      * Used to refuse dropping a position that someone is already working.
      *

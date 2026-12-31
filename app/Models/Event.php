@@ -28,6 +28,7 @@ class Event extends Model
         'published',
         'archived',
         'archived_at',
+        'allow_multiple_assignments',
     ];
 
     protected $casts = [
@@ -41,6 +42,7 @@ class Event extends Model
         'presetPositions' => 'array',
         'archived' => 'boolean',
         'archived_at' => 'datetime',
+        'allow_multiple_assignments' => 'boolean',
     ];
 
     public function positionRequests()

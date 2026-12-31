@@ -39,9 +39,7 @@ class EventManagementController extends Controller
 
     public function index()
     {
-        $events = Event::all();
-
-        return view('events.admin', ['events' => $events]);
+        return view('events.admin');
     }
 
     public function toggleVisibility(Event $event)
@@ -85,10 +83,47 @@ class EventManagementController extends Controller
         return back();
     }
 
+    /**
+     * Whether staff may assign one controller to more than one of their
+     * requested positions. Turning it off is refused while anyone still holds
+     * several assignments, so the flag never contradicts the roster; staff
+     * choose which assignments to drop (set them to "No position") first.
+     */
+    public function toggleMultipleAssignments(Event $event)
+    {
+        if ($event->allow_multiple_assignments) {
+            $overAssigned = EventPosition::with('user')
+                ->where('event_id', $event->id)
+                ->whereNotNull('assigned_position')
+                ->orderBy('id')
+                ->get()
+                ->groupBy('user_id')
+                ->filter(fn ($rows) => $rows->count() > 1);
+
+            if ($overAssigned->isNotEmpty()) {
+                $names = $overAssigned->map(function ($rows) {
+                    $user = $rows->first()->user;
+                    $name = $user ? "{$user->first_name} {$user->last_name}" : "user #{$rows->first()->user_id}";
+
+                    return "{$name} (".$rows->pluck('assigned_position')->implode(', ').')';
+                })->implode('; ');
+
+                return back()->with('error', "Can't turn this off while controllers are assigned more than one position: {$names}. On the Positions tab, set their extra positions to \"No position\" first.");
+            }
+        }
+
+        $event->update([
+            'allow_multiple_assignments' => ! $event->allow_multiple_assignments,
+        ]);
+
+        return back();
+    }
+
     public function manage(Event $event)
     {
         $registrants = EventPosition::where('event_id', $event->id)->get();
         $mostRequestedPosition = $registrants
+            ->whereNotNull('requested_position')
             ->groupBy('requested_position')
             ->map(fn ($group) => $group->count())
             ->sortDesc()
