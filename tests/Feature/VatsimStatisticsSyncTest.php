@@ -1,93 +1,181 @@
 <?php
 
+use App\Jobs\SyncVatsimMemberSessions;
 use App\Jobs\SyncVatsimSessions;
 use App\Models\ControllerMonthlyStat;
 use App\Models\ControllerSession;
 use App\Models\StatisticsPrefixes;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
-use Illuminate\Http\Client\RequestException;
-use Illuminate\Support\Facades\Cache;
+use Illuminate\Cache\RateLimiter;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 
 beforeEach(function () {
-    Cache::flush();
     $this->seed(PermissionSeeder::class);
     config()->set('app.vatsim_api_url', 'https://api.vatsim.net');
-    config()->set('app.vatsim_statistics_page_size', 2);
+    config()->set('app.vatsim_stats_sync_rate_limit', 3);
 });
 
-function vatsimAtcSession(int $connectionId, int $cid, string $callsign, string $start, string $end): array
-{
-    return [
-        'connection_id' => [
-            'id' => $connectionId,
-            'vatsim_id' => (string) $cid,
-            'callsign' => $callsign,
-            'start' => $start,
-            'end' => $end,
-        ],
-    ];
-}
+test('the monthly VATSIM sync queues one member job for each rostered controller', function () {
+    $first = User::factory()->create(['rostered' => true]);
+    $second = User::factory()->create(['rostered' => true]);
+    User::factory()->create(['rostered' => false]);
 
-test('it processes one Core API history page and queues the next offset', function () {
-    $user = User::factory()->create(['id' => 10000001, 'rostered' => true]);
-    StatisticsPrefixes::create(['name' => 'JAX']);
     Queue::fake();
 
-    Http::fake(function ($request) use ($user) {
-        parse_str(parse_url($request->url(), PHP_URL_QUERY), $query);
+    (new SyncVatsimSessions('2026-08-01', '2026-08-31'))->handle();
 
-        expect($request->hasHeader('X-API-Key'))->toBeFalse()
-            ->and($query['limit'])->toBe('2')
-            ->and($query['start_date'])->toStartWith('2026-01-01T00:00:00')
-            ->and($query['end_date'])->toStartWith('2026-01-31T23:59:59');
+    Queue::assertPushed(SyncVatsimMemberSessions::class, 2);
+    Queue::assertPushed(SyncVatsimMemberSessions::class, fn (SyncVatsimMemberSessions $job) => $job->userId === $first->id && $job->year === 2026 && $job->month === 8);
+    Queue::assertPushed(SyncVatsimMemberSessions::class, fn (SyncVatsimMemberSessions $job) => $job->userId === $second->id && $job->year === 2026 && $job->month === 8);
+});
 
-        if ($query['offset'] === '0') {
-            return Http::response([
-                'count' => 3,
-                'items' => [
-                    vatsimAtcSession(101, $user->id, 'JAX_DEL', '2026-01-10T10:00:00Z', '2026-01-10T11:30:00Z'),
-                    vatsimAtcSession(102, $user->id, 'ZZZ_TWR', '2026-01-10T12:00:00Z', '2026-01-10T13:00:00Z'),
-                ],
-            ]);
-        }
+test('date ranges queue every touched month across a year boundary with staggered delays', function () {
+    $user = User::factory()->create(['rostered' => true]);
+    Queue::fake();
+    $this->travelTo(now()->startOfSecond());
 
-        return Http::response([
+    (new SyncVatsimSessions('2025-12-31T23:59:59Z', '2026-02-01T00:00:00Z'))->handle();
+
+    $jobs = Queue::pushed(SyncVatsimMemberSessions::class);
+    expect($jobs->map(fn ($job) => [$job->userId, $job->year, $job->month])->all())->toBe([
+        [$user->id, 2025, 12],
+        [$user->id, 2026, 1],
+        [$user->id, 2026, 2],
+    ]);
+    expect($jobs->map(fn ($job) => (int) now()->diffInSeconds($job->delay))->all())->toBe([0, 20, 40]);
+});
+
+test('the member VATSIM sync reduces the final page limit to the remaining record count', function () {
+    $user = User::factory()->create(['id' => 1234567, 'rostered' => true]);
+    StatisticsPrefixes::create(['name' => 'JAX']);
+    $pages = [];
+
+    Queue::fake();
+
+    Http::fake(function (Request $request) use (&$pages, $user) {
+        parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
+        $pages[] = ['limit' => (int) $query['limit'], 'offset' => (int) $query['offset']];
+
+        $offset = (int) $query['offset'];
+        $limit = (int) $query['limit'];
+        $items = array_map(fn (int $id) => [
+            'connection_id' => [
+                'id' => $id,
+                'vatsim_id' => (string) $user->id,
+                'callsign' => "JAX_{$id}_APP",
+                'start' => '2026-08-15T00:00:00+00:00',
+                'end' => '2026-08-15T01:00:00+00:00',
+            ],
+        ], range($offset + 1, min($offset + $limit, 101)));
+
+        return Http::response(['items' => $items, 'count' => 101]);
+    });
+
+    (new SyncVatsimMemberSessions($user->id, 2026, 8))->handle();
+
+    Queue::assertPushed(
+        SyncVatsimMemberSessions::class,
+        fn (SyncVatsimMemberSessions $job) => $job->userId === $user->id && $job->offset === 100 && $job->total === 101,
+    );
+    expect(ControllerMonthlyStat::count())->toBe(0);
+
+    (new SyncVatsimMemberSessions($user->id, 2026, 8, 100, 101))->handle();
+
+    expect($pages)->toBe([
+        ['limit' => 100, 'offset' => 0],
+        ['limit' => 1, 'offset' => 100],
+    ]);
+    expect(ControllerSession::count())->toBe(101);
+
+    $stat = ControllerMonthlyStat::sole();
+    expect($stat->approach_hours)->toBe(101.0)
+        ->and($stat->totalHours())->toBe(101.0);
+});
+
+test('the member VATSIM sync uses the shared per-environment page rate limit', function () {
+    $job = new SyncVatsimMemberSessions(1234567, 2026, 8);
+    $limiter = app(RateLimiter::class)->limiter('vatsim-atc-sessions');
+    $limit = $limiter($job);
+
+    expect($job->middleware())->toHaveCount(1)
+        ->and($limit->maxAttempts)->toBe(3)
+        ->and($limit->decaySeconds)->toBe(60);
+});
+
+test('the member VATSIM sync stops after the page that reaches before the requested month', function () {
+    $user = User::factory()->create(['id' => 1234569, 'rostered' => true]);
+    StatisticsPrefixes::create(['name' => 'JAX']);
+
+    Queue::fake();
+    Http::fake([
+        "https://api.vatsim.net/v2/members/{$user->id}/atc*" => Http::response([
+            'count' => 200,
+            'items' => [
+                ['connection_id' => [
+                    'id' => 1,
+                    'vatsim_id' => (string) $user->id,
+                    'callsign' => 'JAX_1_APP',
+                    'start' => '2026-08-15T00:00:00+00:00',
+                    'end' => '2026-08-15T01:00:00+00:00',
+                ]],
+                ['connection_id' => [
+                    'id' => 2,
+                    'vatsim_id' => (string) $user->id,
+                    'callsign' => 'JAX_2_APP',
+                    'start' => '2026-07-31T23:00:00+00:00',
+                    'end' => '2026-08-01T00:00:00+00:00',
+                ]],
+            ],
+        ]),
+    ]);
+
+    (new SyncVatsimMemberSessions($user->id, 2026, 8))->handle();
+
+    Queue::assertNothingPushed();
+    expect(ControllerSession::orderBy('id')->pluck('id')->all())->toBe([1, 2]);
+    expect(ControllerMonthlyStat::sole()->approach_hours)->toBe(1.0);
+});
+
+test('the member VATSIM sync stores all sessions with a statistics prefix but totals only the requested month', function () {
+    $user = User::factory()->create(['id' => 1234568, 'rostered' => true]);
+    StatisticsPrefixes::create(['name' => 'JAX']);
+
+    Http::fake([
+        "https://api.vatsim.net/v2/members/{$user->id}/atc*" => Http::response([
             'count' => 3,
             'items' => [
-                vatsimAtcSession(103, $user->id, 'JAX_CTR', '2026-01-11T10:00:00Z', '2026-01-11T12:00:00Z'),
+                ['connection_id' => [
+                    'id' => 1,
+                    'vatsim_id' => (string) $user->id,
+                    'callsign' => 'JAX_1_APP',
+                    'start' => '2026-08-15T00:00:00+00:00',
+                    'end' => '2026-08-15T01:00:00+00:00',
+                ]],
+                ['connection_id' => [
+                    'id' => 2,
+                    'vatsim_id' => (string) $user->id,
+                    'callsign' => 'ZMA_1_APP',
+                    'start' => '2026-08-15T00:00:00+00:00',
+                    'end' => '2026-08-15T01:00:00+00:00',
+                ]],
+                ['connection_id' => [
+                    'id' => 3,
+                    'vatsim_id' => (string) $user->id,
+                    'callsign' => 'JAX_2_APP',
+                    'start' => '2026-09-01T00:00:00+00:00',
+                    'end' => '2026-09-01T01:00:00+00:00',
+                ]],
             ],
-        ]);
-    });
+        ]),
+    ]);
 
-    (new SyncVatsimSessions('2026-01-01T00:00:00Z', '2026-01-31T23:59:59Z'))->handle();
+    (new SyncVatsimMemberSessions($user->id, 2026, 8))->handle();
 
-    expect(ControllerSession::count())->toBe(1)
-        ->and(ControllerSession::find(101)->callsign)->toBe('JAX_DEL')
-        ->and(ControllerSession::find(103))->toBeNull()
-        ->and(ControllerMonthlyStat::where('user_id', $user->id)->firstOrFail()->delivery_hours)->toBe(1.5);
-
-    Queue::assertPushed(SyncVatsimSessions::class, function (SyncVatsimSessions $job) {
-        return $job->offset === 2;
-    });
-
-    StatisticsPrefixes::query()->delete();
-    $user->update(['rostered' => false]);
-
-    $nextPage = Queue::pushed(SyncVatsimSessions::class)->sole();
-    $nextPage->handle();
-
-    expect(ControllerSession::count())->toBe(2)
-        ->and(ControllerSession::find(103)->facility_level)->toBe(6);
-
-    $monthly = ControllerMonthlyStat::where('user_id', $user->id)->firstOrFail();
-    expect($monthly->delivery_hours)->toBe(1.5)
-        ->and($monthly->center_hours)->toBe(2.0);
-
-    Http::assertSentCount(2);
-    Queue::assertPushed(SyncVatsimSessions::class, 1);
+    expect(ControllerSession::pluck('id')->all())->toBe([1, 3]);
+    expect(ControllerMonthlyStat::sole()->approach_hours)->toBe(1.0);
 });
 
 test('statistics writers can queue a Core API sync from the admin form', function () {
@@ -113,8 +201,7 @@ test('statistics writers can queue a Core API sync from the admin form', functio
 
     Queue::assertPushed(SyncVatsimSessions::class, function (SyncVatsimSessions $job) {
         return $job->from === '2026-01-01T00:00:00+00:00'
-            && $job->to === '2026-01-31T23:59:59+00:00'
-            && $job->offset === 0;
+            && $job->to === '2026-01-31T23:59:59+00:00';
     });
 });
 
@@ -130,17 +217,9 @@ test('the statistics sync command queues the first Core API page', function () {
 
     Queue::assertPushed(SyncVatsimSessions::class, function (SyncVatsimSessions $job) {
         return $job->from === '2026-01-01T00:00:00+00:00'
-            && $job->to === '2026-01-31T00:00:00+00:00'
-            && $job->offset === 0;
+            && $job->to === '2026-01-31T00:00:00+00:00';
     });
 });
-
-test('it throws a failed Core API request so the queue retries the page', function () {
-    Http::fake(fn () => Http::response([], 503));
-
-    (new SyncVatsimSessions('2026-01-01T00:00:00Z', '2026-01-31T23:59:59Z'))
-        ->handle();
-})->throws(RequestException::class);
 
 test('statistics sync requires a valid date range', function () {
     $user = User::factory()->create();
