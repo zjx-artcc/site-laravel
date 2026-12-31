@@ -80,7 +80,7 @@ class UserController extends Controller
         if ($request->hasFile('image')) {
             $oldImagePath = $user->profileImageStoragePath();
             $image = $validated['image'];
-            $imageName = 'profile_'.$user->id.'.'.$image->extension();
+            $imageName = 'profile_'.$user->id.'_sha_'.hash_file('sha256', $image, false).'.'.$image->extension();
             $path = $image->storeAs('profile', $imageName, 'public');
 
             if ($oldImagePath && $oldImagePath !== $path) {
