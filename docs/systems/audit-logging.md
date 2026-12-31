@@ -43,14 +43,17 @@ attributes that actually changed. `Loa` deliberately leaves out the free-text `r
 
 ### The `activity_log` table
 
-The table is created and extended by three migrations:
+The table is created and extended by these migrations:
 
 - `database/migrations/2025_11_11_035813_create_activity_log_table.php`
 - `database/migrations/2025_11_11_035814_add_event_column_to_activity_log_table.php`
 - `database/migrations/2025_11_11_035815_add_batch_uuid_column_to_activity_log_table.php`
+- `database/migrations/2026_12_19_134000_repair_activity_log_table_for_activitylog_v5.php`
 
 Key columns used by the viewer/export: `event`, `description`, `subject_type`,
-`subject_id`, `causer_type`, `causer_id`, `properties` (JSON), and `created_at`.
+`subject_id`, `causer_type`, `causer_id`, `attribute_changes` (JSON), `properties`
+(JSON), and `created_at`. The v5 repair migration also fixes the table name when the
+legacy config keys are unavailable and adds `attribute_changes` to existing tables.
 For the full schema see [../database.md](../database.md).
 
 ## Flows
